@@ -1,0 +1,42 @@
+name: Android APK Derle
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Depoyu İndir
+        uses: actions/checkout@v4
+
+      - name: JDK 17 Kur
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Gradle 8.5 Kur
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.5'
+
+      - name: Sabit İmza Anahtarı Oluştur (Güncelleme Uyumlu)
+        run: |
+          keytool -genkeypair -v -keystore debug-sabit.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=AresGitHubYukleyici,O=IbrahimHalilEzen,C=TR"
+
+      - name: Debug APK Derle ve Sabit Anahtarla İmzala
+        run: |
+          gradle assembleDebug
+          BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
+          $BUILD_TOOLS/zipalign -v -p 4 app/build/outputs/apk/debug/app-debug.apk app-aligned.apk
+          $BUILD_TOOLS/apksigner sign --ks debug-sabit.keystore --ks-pass pass:android --key-pass pass:android --out GitHub-Yukleyici-v3.apk app-aligned.apk
+
+      - name: Hazır APK Yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: GitHub-Yukleyici-v3-APK
+          path: GitHub-Yukleyici-v3.apk
