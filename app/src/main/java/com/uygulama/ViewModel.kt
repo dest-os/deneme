@@ -139,7 +139,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         onayPenceresi = OnayBilgisi(
             baslik = "GitHub Yükleme Onayı",
-            aciklama = "Aşağıdaki proje dosyaları GitHub hesabınıza gönderilecektir. Onaylıyor musunuz?",
+            aciklama = "Aşağıdaki proje dosyaları klasör yapısı korunarak tek commit ile GitHub'a gönderilecektir. Onaylıyor musunuz?",
             repoAdi = repoAdi.trim(),
             gizliMi = gizliRepoMu,
             dosyaSayisi = tarananDosyalar.size,
@@ -195,9 +195,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
                 val temizRepo = onay.repoAdi
                 durumMesaji = "Repo hazırlanıyor ($temizRepo)..."
-                val repoRes = repo.repoOlusturVeyaGetir(token, temizRepo, onay.gizliMi)
-                if (repoRes.isFailure) {
-                    durumMesaji = "Repo hatası: ${repoRes.exceptionOrNull()?.message}"
+                val repoRes = repo.repoOlusturVeyaGetir(token, kullaniciAdi, temizRepo, onay.gizliMi)
+                val hedefDal = repoRes.getOrElse { err: Throwable ->
+                    durumMesaji = "Repo hatası: ${err.message}"
                     yukleniyorMu = false
                     ilerleme = 0f
                     return@launch
@@ -205,7 +205,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
                 if (onay.tekDosyaMi) {
                     val dosya = tekGuncellenecekDosya ?: return@launch
-                    val yol = hedefDosyaYolu.trim().removePrefix("/")
+                    val yol = Utils.yoluTemizle(hedefDosyaYolu)
                     ilerleme = 0.5f
                     durumMesaji = "Güncelleniyor: $yol"
                     val guncelleRes = repo.dosyaYukleVeyaGuncelle(
@@ -228,31 +228,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     val liste = tarananDosyalar
                     val toplam = liste.size
-                    var basarili = 0
-
-                    for ((index, dosya) in liste.withIndex()) {
-                        ilerleme = (index + 1).toFloat() / toplam.toFloat()
-                        durumMesaji = "Yükleniyor (${index + 1}/$toplam): ${dosya.ad}"
-                        val res = repo.dosyaYukleVeyaGuncelle(
-                            token = token,
-                            sahip = kullaniciAdi,
-                            repoAdi = temizRepo,
-                            yol = dosya.goreliYol,
-                            base64Icerik = dosya.base64Icerik,
-                            mesaj = "Proje dosyası yüklendi: ${dosya.goreliYol}"
-                        )
-                        if (res.isSuccess) {
-                            basarili++
-                        } else {
-                            durumMesaji = "Hata (${dosya.ad}): ${res.exceptionOrNull()?.message}"
-                            yukleniyorMu = false
-                            ilerleme = 0f
-                            return@launch
+                    val topluRes = repo.projeyiTekCommitIleYukle(
+                        token = token,
+                        sahip = kullaniciAdi,
+                        repoAdi = temizRepo,
+                        dal = hedefDal,
+                        dosyalar = liste,
+                        mesaj = "Proje klasör yapısı korunarak tek commit ile yüklendi ($toplam dosya)",
+                        ilerleme = { yapilan: Int, tumu: Int, yol: String ->
+                            ilerleme = yapilan.toFloat() / tumu.toFloat()
+                            durumMesaji = "Hazırlanıyor ($yapilan/$tumu): $yol"
                         }
+                    )
+                    if (topluRes.isSuccess) {
+                        val adet = topluRes.getOrDefault(toplam)
+                        ilerleme = 1f
+                        durumMesaji = "Tamamlandı! $adet/$toplam dosya tek commit ile yüklendi"
+                        depolariYenile()
+                    } else {
+                        ilerleme = 0f
+                        durumMesaji = "Yükleme hatası: ${topluRes.exceptionOrNull()?.message}"
                     }
-                    ilerleme = 1f
-                    durumMesaji = "Tamamlandı! $basarili/$toplam dosya yüklendi"
-                    depolariYenile()
                 }
             } catch (e: Exception) {
                 ilerleme = 0f
