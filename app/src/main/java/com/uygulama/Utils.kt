@@ -18,6 +18,22 @@ import java.util.Locale
 
 object Utils {
 
+    private val varsayilanHaricKlasorler = setOf(
+        ".git",
+        ".gradle",
+        ".idea",
+        "build",
+        "node_modules",
+        ".cxx",
+        "captures"
+    )
+
+    private val varsayilanHaricDosyalar = setOf(
+        ".DS_Store",
+        "Thumbs.db",
+        "local.properties"
+    )
+
     fun anlikSaat(): String {
         return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
     }
@@ -54,6 +70,15 @@ object Utils {
         }
     }
 
+    fun yoluTemizle(hamYol: String): String {
+        return hamYol
+            .replace('\\', '/')
+            .split('/')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it != "." && it != ".." }
+            .joinToString("/")
+    }
+
     suspend fun klasoruTara(
         context: Context,
         treeUri: Uri,
@@ -61,21 +86,26 @@ object Utils {
     ): List<YerelDosya> = withContext(Dispatchers.IO) {
         val sonuc = mutableListOf<YerelDosya>()
         val kok = DocumentFile.fromTreeUri(context, treeUri) ?: return@withContext sonuc
+        val engelliKlasorler = varsayilanHaricKlasorler +
+            haricKlasorler.map { it.trim() }.filter { it.isNotEmpty() }
 
         fun tara(klasor: DocumentFile, onEk: String) {
             for (oge in klasor.listFiles()) {
-                val ad = oge.name ?: continue
+                val ad = oge.name?.trim() ?: continue
                 if (oge.isDirectory) {
-                    if (haricKlasorler.any { it.equals(ad, ignoreCase = true) }) continue
+                    if (engelliKlasorler.any { it.equals(ad, ignoreCase = true) }) continue
                     val yeniOnEk = if (onEk.isEmpty()) ad else "$onEk/$ad"
                     tara(oge, yeniOnEk)
                 } else if (oge.isFile) {
+                    if (varsayilanHaricDosyalar.any { it.equals(ad, ignoreCase = true) }) continue
                     try {
                         val bytes = context.contentResolver.openInputStream(oge.uri)?.use { it.readBytes() }
                         if (bytes != null) {
                             val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-                            val yol = if (onEk.isEmpty()) ad else "$onEk/$ad"
-                            sonuc.add(YerelDosya(ad = ad, goreliYol = yol, base64Icerik = b64))
+                            val temizYol = yoluTemizle(if (onEk.isEmpty()) ad else "$onEk/$ad")
+                            if (temizYol.isNotEmpty()) {
+                                sonuc.add(YerelDosya(ad = ad, goreliYol = temizYol, base64Icerik = b64))
+                            }
                         }
                     } catch (_: Exception) {
                     }
@@ -84,7 +114,7 @@ object Utils {
         }
 
         tara(kok, "")
-        sonuc
+        sonuc.distinctBy { it.goreliYol }.sortedBy { it.goreliYol }
     }
 
     fun tekDosyaOku(context: Context, fileUri: Uri): YerelDosya? {
@@ -98,7 +128,7 @@ object Utils {
             }
             val bytes = context.contentResolver.openInputStream(fileUri)?.use { it.readBytes() } ?: return null
             val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-            YerelDosya(ad = dosyaAdi, goreliYol = dosyaAdi, base64Icerik = b64)
+            YerelDosya(ad = dosyaAdi, goreliYol = yoluTemizle(dosyaAdi), base64Icerik = b64)
         } catch (_: Exception) {
             null
         }
